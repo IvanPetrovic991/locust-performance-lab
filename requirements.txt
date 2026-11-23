@@ -1,4 +1,7 @@
-# pinned to the same version as the locustio/locust image in docker-compose.yml,
-# so CI and local containers exercise identical client behavior
-locust==2.46.5
+# For running Locust outside Docker (needs Python 3.11+). `make` and CI both run
+# the pinned locustio/locust image instead, which is the version that counts:
+# keep this pin equal to the image tag in docker-compose.yml. Transitive deps
+# such as geventhttpclient resolve independently here, so a pip install is
+# close to the image but not identical — compare numbers from the image only.
+locust==2.47.0
 PyYAML>=6.0

@@ -1,2 +1,6 @@
-pytest>=8.0
-ruff>=0.6
+# Gate-script unit tests and lint. PyYAML is a floor, not a pin: the gate
+# scripts promise to run on the Python 3.9 that ships with macOS, and newer
+# PyYAML releases need 3.10+ — pip picks the newest one the interpreter allows.
+PyYAML>=6.0
+pytest==9.2.0
+ruff==0.17.6

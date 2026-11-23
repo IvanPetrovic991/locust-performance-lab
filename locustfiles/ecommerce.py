@@ -82,9 +82,22 @@ class BrowsingUser(FastHttpUser):
     @tag("search")
     def search(self):
         term = random.choice(SEARCH_TERMS)
-        # quote_plus: raw spaces in the query string are invalid HTTP and
-        # newer geventhttpclient versions no longer encode them for us
-        self.client.get(f"/search?q={quote_plus(term)}", name="/search?q=[term]")
+        # Raw spaces in a query string are invalid HTTP, so the term is encoded
+        # here rather than trusting the client to do it: this repo's CI once
+        # went red for 22 nights when geventhttpclient stopped encoding them,
+        # and Locust 2.47 changed the client's encoding again (#3541).
+        with self.client.get(
+            f"/search?q={quote_plus(term)}", name="/search?q=[term]", catch_response=True
+        ) as resp:
+            if resp.status_code != 200:
+                return  # already recorded as a failure
+            body = resp.json()
+            # A double-encoded term still returns 200, just for the wrong query
+            # and with zero hits. ShopAPI echoes what it decoded, so check it.
+            if body.get("query") != term:
+                resp.failure(f"server decoded {body.get('query')!r}, client sent {term!r}")
+            elif not body.get("count"):
+                resp.failure(f"search for {term!r} returned no results")
 
 
 class CheckoutJourney(SequentialTaskSet):

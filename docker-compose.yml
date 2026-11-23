@@ -12,7 +12,7 @@ services:
       retries: 10
 
   locust-master:
-    image: locustio/locust:2.46.5
+    image: locustio/locust:2.47.0
     ports:
       - "8089:8089"
     volumes:
@@ -31,7 +31,7 @@ services:
         condition: service_healthy
 
   locust-worker:
-    image: locustio/locust:2.46.5
+    image: locustio/locust:2.47.0
     volumes:
       - ./locustfiles:/mnt/locust:ro
     environment:
@@ -52,7 +52,7 @@ services:
   # included. Stdlib-only, so it needs no image of its own — see the module
   # docstring for why the off-the-shelf exporter was dropped.
   locust-exporter:
-    image: python:3.12-slim
+    image: python:3.15-slim
     profiles: ["monitoring"]
     volumes:
       - ./monitoring/locust_exporter.py:/app/locust_exporter.py:ro
@@ -63,7 +63,7 @@ services:
       - locust-master
 
   prometheus:
-    image: prom/prometheus:v3.13.2
+    image: prom/prometheus:v3.13.5
     profiles: ["monitoring"]
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -71,14 +71,17 @@ services:
       - "9090:9090"
 
   grafana:
-    image: grafana/grafana:12.4.10
+    image: grafana/grafana:13.3.1
     profiles: ["monitoring"]
     environment:
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
-      # only used by `make dashboard-png`; harmless when the renderer is down
+      # Used by `make dashboard-png`. Grafana 13 refuses to START — not just to
+      # render — while a renderer URL is set and the shared token is still the
+      # default "-", so the token is required even when no one renders.
       - GF_RENDERING_SERVER_URL=http://grafana-renderer:8081/render
       - GF_RENDERING_CALLBACK_URL=http://grafana:3000/
+      - GF_RENDERING_RENDERER_TOKEN=${RENDERER_TOKEN:-perf-lab-local}
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
     ports:
@@ -91,5 +94,10 @@ services:
   # Its own profile because it pulls a headless-Chrome image that a normal
   # `make monitoring` has no use for.
   grafana-renderer:
-    image: grafana/grafana-image-renderer:v5.12.2
+    image: grafana/grafana-image-renderer:v5.12.11
     profiles: ["report"]
+    environment:
+      # Must match Grafana's GF_RENDERING_RENDERER_TOKEN. Not a secret worth
+      # protecting: the renderer has no published port and only Grafana on
+      # this compose network can reach it. Override RENDERER_TOKEN if exposed.
+      - AUTH_TOKEN=${RENDERER_TOKEN:-perf-lab-local}

@@ -25,13 +25,20 @@ concurrency:
   group: nightly
   cancel-in-progress: false
 
+env:
+  # Same pinned image as ci.yml and the Makefile — see the note in ci.yml.
+  LOCUST_RUN: >-
+    docker compose run --rm -T --no-deps locust-master
+    -f /mnt/locust/ecommerce.py --host http://target-api:8000
+    --headless --only-summary --exit-code-on-error 0
+
 jobs:
   trend:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Start target API
         run: |
@@ -41,25 +48,21 @@ jobs:
             exit 1
           }
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
-          cache: pip
+          python-version: "3.14"
 
-      - name: Install Locust
-        run: pip install -r requirements.txt
+      # Host-side scripts only (gates, memory sampler); Locust comes from the image.
+      - name: Install gate dependencies
+        run: pip install PyYAML
 
       - name: Run load test
         run: |
-          mkdir -p reports
-          locust -f locustfiles/ecommerce.py \
-            --headless \
-            --host http://localhost:8000 \
-            -u 50 -r 10 -t 5m \
-            --csv reports/ci --csv-full-history \
-            --html reports/ci.html \
-            --only-summary \
-            --exit-code-on-error 0
+          # the image runs as uid 1000, the runner's checkout belongs to uid 1001
+          chmod a+rwx reports
+          $LOCUST_RUN -u 50 -r 10 -t 5m \
+            --csv /mnt/reports/ci --csv-full-history \
+            --html /mnt/reports/ci.html
 
       - name: SLA gate
         run: python scripts/check_slas.py reports/ci_stats.csv
@@ -115,7 +118,7 @@ jobs:
 
       - name: Upload reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-reports
           path: reports/
@@ -130,15 +133,15 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
-          cache: pip
+          python-version: "3.14"
 
-      - name: Install Locust
-        run: pip install -r requirements.txt
+      # Host-side scripts only (gates, memory sampler); Locust comes from the image.
+      - name: Install gate dependencies
+        run: pip install PyYAML
 
       - name: Start target API
         run: docker compose up -d --build --wait target-api
@@ -147,15 +150,12 @@ jobs:
       # the trend says the service is leaking.
       - name: Memory-leak gate
         run: |
-          mkdir -p reports
+          chmod a+rwx reports
           CID=$(docker compose ps -q target-api)
           python scripts/memory_monitor.py --container "$CID" \
             --interval 5 --output reports/memory.csv &
           MONITOR_PID=$!
-          locust -f locustfiles/ecommerce.py --headless \
-            --host http://localhost:8000 \
-            -u 30 -r 10 -t 4m \
-            --csv reports/leak --only-summary --exit-code-on-error 0
+          $LOCUST_RUN -u 30 -r 10 -t 4m --csv /mnt/reports/leak
           kill $MONITOR_PID 2>/dev/null || true
           python scripts/check_memory_leak.py reports/memory.csv
 
@@ -170,10 +170,7 @@ jobs:
           python scripts/memory_monitor.py --container "$CID" \
             --interval 5 --output reports/memory-leaking.csv &
           MONITOR_PID=$!
-          locust -f locustfiles/ecommerce.py --headless \
-            --host http://localhost:8000 \
-            -u 30 -r 10 -t 3m \
-            --csv reports/leaking --only-summary --exit-code-on-error 0
+          $LOCUST_RUN -u 30 -r 10 -t 3m --csv /mnt/reports/leaking
           kill $MONITOR_PID 2>/dev/null || true
           if python scripts/check_memory_leak.py reports/memory-leaking.csv; then
             echo "::error::the leak gate did not fire on a deliberately leaking build"
@@ -185,7 +182,7 @@ jobs:
 
       - name: Upload memory reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-memory
           path: reports/

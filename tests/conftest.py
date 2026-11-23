@@ -1,19 +1,22 @@
 import csv
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
 import pytest
 
-SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 
 # Columns the gate scripts read from Locust's *_stats.csv (the real file has
 # more; DictReader makes the extras irrelevant).
 STATS_COLUMNS = ["Type", "Name", "Request Count", "Failure Count", "Requests/s", "95%"]
 
 
-def _load_script(name):
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS_DIR / f"{name}.py")
+def _load_script(name, directory=SCRIPTS_DIR):
+    spec = importlib.util.spec_from_file_location(name, directory / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -37,6 +40,19 @@ def check_memory_leak():
 @pytest.fixture(scope="session")
 def memory_monitor():
     return _load_script("memory_monitor")
+
+
+@pytest.fixture
+def locust_exporter():
+    # function-scoped: tests monkeypatch its module-level LOCUST_URI
+    return _load_script("locust_exporter", REPO_ROOT / "monitoring")
+
+
+@pytest.fixture(scope="session")
+def locust_stats_payload():
+    """A real /stats/requests response captured from a Locust 2.47.0 master."""
+    with open(FIXTURES_DIR / "locust_stats_requests_2.47.0.json") as f:
+        return json.load(f)
 
 
 @pytest.fixture

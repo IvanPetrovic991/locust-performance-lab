@@ -97,8 +97,10 @@ dashboard-png:
 	$(COMPOSE) --profile report up -d grafana-renderer
 	@echo "waiting for the renderer..."
 	@until curl -sf http://localhost:3000/api/health >/dev/null; do sleep 2; done
+	@# kiosk=1, not a bare ?kiosk: Grafana 13 ignores the valueless form and
+	@# renders the sidebar and breadcrumbs into the image.
 	curl -sf --max-time 90 -o $(DASHBOARD_PNG) \
-		"http://localhost:3000/render/d/locust-perf-lab/locust-load-test?kiosk&from=now-$(DASHBOARD_MINUTES)m&to=now&width=1600&height=1250&timeout=60"
+		"http://localhost:3000/render/d/locust-perf-lab/locust-load-test?kiosk=1&from=now-$(DASHBOARD_MINUTES)m&to=now&width=1600&height=1250&timeout=60"
 	@echo "wrote $(DASHBOARD_PNG)"
 
 ## Detect regressions between two runs OF THE SAME PROFILE — comparing e.g.

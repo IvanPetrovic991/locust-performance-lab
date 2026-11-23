@@ -1,0 +1,77 @@
+{
+  "current_fail_per_sec": 0.0,
+  "current_response_time_percentiles": {
+    "response_time_percentile_0.5": 47,
+    "response_time_percentile_0.95": 140
+  },
+  "current_rps": 3.6,
+  "errors": [],
+  "fail_ratio": 0.0,
+  "state": "running",
+  "stats": [
+    {
+      "avg_content_length": 61.0,
+      "avg_response_time": 261.7564794999794,
+      "current_fail_per_sec": 0.0,
+      "current_rps": 0.1,
+      "max_response_time": 271.0,
+      "median_response_time": 270,
+      "method": "POST",
+      "min_response_time": 252.0,
+      "name": "/checkout",
+      "num_failures": 0,
+      "num_requests": 2,
+      "response_time_percentile_0.95": 270,
+      "response_time_percentile_0.99": 270,
+      "total_fail_per_sec": 0.0,
+      "total_rps": 0.08690380867289985
+    },
+    {
+      "avg_content_length": 1413.4615384615386,
+      "avg_response_time": 75.35339430768755,
+      "current_fail_per_sec": 0.0,
+      "current_rps": 0.2,
+      "max_response_time": 136.0,
+      "median_response_time": 78,
+      "method": "GET",
+      "min_response_time": 42.0,
+      "name": "/search?q=[term]",
+      "num_failures": 0,
+      "num_requests": 13,
+      "response_time_percentile_0.95": 140,
+      "response_time_percentile_0.99": 140,
+      "total_fail_per_sec": 0.0,
+      "total_rps": 0.564874756373849
+    },
+    {
+      "avg_content_length": 879.5862068965517,
+      "avg_response_time": 54.56753258620446,
+      "current_fail_per_sec": 0.0,
+      "current_rps": 3.6,
+      "max_response_time": 271.0,
+      "median_response_time": 41,
+      "method": "",
+      "min_response_time": 15.0,
+      "name": "Aggregated",
+      "num_failures": 0,
+      "num_requests": 87,
+      "response_time_percentile_0.95": 150,
+      "response_time_percentile_0.99": 270,
+      "total_fail_per_sec": 0.0,
+      "total_rps": 3.780315677271143
+    }
+  ],
+  "total_fail_per_sec": 0.0,
+  "total_rps": 3.780315677271143,
+  "user_count": 8,
+  "worker_count": 1,
+  "workers": [
+    {
+      "cpu_usage": 1.5,
+      "id": "c61786fdd39a_1efb22412f044fe2a8841530eaa427e2",
+      "memory_usage": 63246336,
+      "state": "running",
+      "user_count": 8
+    }
+  ]
+}

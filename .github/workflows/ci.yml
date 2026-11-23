@@ -25,15 +25,26 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Locust runs from the same pinned image as `make`, not from pip, so CI and a
+  # laptop exercise the identical client — same Locust, same geventhttpclient,
+  # same Python. A pip install resolves its own transitive versions, and a
+  # drifting geventhttpclient is exactly what once turned this pipeline red for
+  # 22 nights running. Mirrors LOCUST_RUN in the Makefile.
+  LOCUST_RUN: >-
+    docker compose run --rm -T --no-deps locust-master
+    -f /mnt/locust/ecommerce.py --host http://target-api:8000
+    --headless --only-summary --exit-code-on-error 0
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
@@ -44,18 +55,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: pip
 
       - name: Install dependencies
-        run: pip install -r requirements.txt -r requirements-dev.txt
+        run: pip install -r requirements-dev.txt
 
-      - name: Unit-test the gate scripts
-        run: pytest -q
+      - name: Unit-test the gate scripts and the exporter
+        run: pytest
 
   load-test:
     runs-on: ubuntu-latest
@@ -63,7 +74,7 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Start target API
         run: |
@@ -73,37 +84,34 @@ jobs:
             exit 1
           }
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
-          cache: pip
+          python-version: "3.14"
 
-      - name: Install Locust
-        run: pip install -r requirements.txt
+      # The gate scripts' only dependency; Locust itself comes from the image.
+      - name: Install gate dependencies
+        run: pip install PyYAML
 
-      # --exit-code-on-error 0: the demo API injects ~1% payment failures by
-      # design, and locust's default (any failed request = exit 1) would fail
-      # this step before the SLA gate ever ran. The gate is the only judge.
+      # --exit-code-on-error 0 (in LOCUST_RUN): the demo API injects ~1% payment
+      # failures by design, and locust's default (any failed request = exit 1)
+      # would fail this step before the SLA gate ever ran. The gate is the judge.
       - name: Run load test
         run: |
-          mkdir -p reports
-          locust -f locustfiles/ecommerce.py \
-            --headless \
-            --host http://localhost:8000 \
+          # the image runs as uid 1000, the runner's checkout belongs to uid 1001
+          chmod a+rwx reports
+          $LOCUST_RUN \
             -u "${{ inputs.users || '50' }}" \
             -r 10 \
             -t "${{ inputs.duration || '2m' }}" \
-            --csv reports/ci --csv-full-history \
-            --html reports/ci.html \
-            --only-summary \
-            --exit-code-on-error 0
+            --csv /mnt/reports/ci --csv-full-history \
+            --html /mnt/reports/ci.html
 
       - name: SLA gate
         run: python scripts/check_slas.py reports/ci_stats.csv
 
       - name: Upload reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ci-reports
           path: reports/

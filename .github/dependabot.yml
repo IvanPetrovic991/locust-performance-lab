@@ -5,20 +5,19 @@
 version: 2
 
 updates:
+  # Covers requirements*.txt here and in target_app/ — a separate entry for
+  # target_app/ produced a duplicate pull request for the same packages.
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
+    # Bump exact pins (locust, the target app, the dev tools); leave `>=`
+    # floors alone. A floor is a compatibility promise — raising PyYAML's to
+    # the latest release would silently drop the Python 3.9 the gate scripts
+    # are documented to support.
+    versioning-strategy: increase-if-necessary
     groups:
       python:
-        patterns: ["*"]
-
-  - package-ecosystem: pip
-    directory: /target_app
-    schedule:
-      interval: weekly
-    groups:
-      target-app:
         patterns: ["*"]
 
   - package-ecosystem: docker
@@ -30,6 +29,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Prometheus is held on its LTS line (one year of fixes) instead of the
+      # newest minor (about six weeks). Move to the next LTS deliberately.
+      - dependency-name: prom/prometheus
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
       compose:
         patterns: ["*"]

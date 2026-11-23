@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/IvanPetrovic991/locust-performance-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/IvanPetrovic991/locust-performance-lab/actions/workflows/ci.yml)
 [![Nightly performance](https://github.com/IvanPetrovic991/locust-performance-lab/actions/workflows/nightly.yml/badge.svg)](https://github.com/IvanPetrovic991/locust-performance-lab/actions/workflows/nightly.yml)
-[![Locust](https://img.shields.io/badge/Locust-2.46-green?logo=python&logoColor=white)](https://locust.io)
+[![Locust](https://img.shields.io/badge/Locust-2.47-green?logo=python&logoColor=white)](https://locust.io)
 [![Docker](https://img.shields.io/badge/Docker-distributed%20load%20generation-blue?logo=docker&logoColor=white)](docker-compose.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -166,6 +166,11 @@ Details that matter at scale:
 - **Functional validation under load** — `catch_response` marks a `200` from checkout *without an
   `order_id`* as a failure, and a product payload missing its `price` field as a failure. Wrong
   answers delivered quickly are still wrong.
+- **The client is checked too** — every search verifies that ShopAPI decoded exactly the term that
+  was sent, and found something. A double-encoded query string still returns `200`, just for the
+  wrong query and with zero hits; without this check it would be counted as a fast success. This
+  repo has already been burned once by an HTTP client changing how it encodes URLs, and Locust
+  2.47 changed it again — a deliberately double-encoded probe fails 100% of requests against it.
 - **URL grouping** — dynamic URLs are grouped (`name="/products/[id]"`), so statistics aggregate
   per endpoint instead of producing 200 one-sample rows.
 - **Outlier visibility** — an `events.request` listener logs every individual request slower than
@@ -318,7 +323,7 @@ budgets** — two conditions, so noise from short runs can't extrapolate into a 
 
 Don't trust a leak detector you've never seen catch a leak. ShopAPI ships with a simulated leak
 (~50 KB per request, `SIMULATE_MEMORY_LEAK=true`) so the gate can be demonstrated end to end.
-Real output from both runs of this repo, same load, three minutes each:
+Real output from this repo, same constant load of 30 users, ShopAPI on Python 3.15:
 
 ```bash
 SIMULATE_MEMORY_LEAK=true make leak-test LEAK_MINUTES=3
@@ -326,21 +331,25 @@ SIMULATE_MEMORY_LEAK=true make leak-test LEAK_MINUTES=3
 
 | Metric | Value |
 |---|---|
-| analyzed window | 2.4 min (23 samples, warm-up excluded) |
-| memory at window start → end | 58.2 MB → 153.7 MB |
-| total growth | **+95.5 MB** (gate: > 15 MB) |
-| fitted growth rate | **+2351 MB/h** (gate: > 50 MB/h) |
+| analyzed window | 2.4 min (24 samples, warm-up excluded) |
+| memory at window start → end | 62.6 MB → 155.1 MB |
+| total growth | **+92.5 MB** (gate: > 15 MB) |
+| fitted growth rate | **+2297 MB/h** (gate: > 50 MB/h) |
 | verdict | ❌ **MEMORY LEAK SUSPECTED** — exit 1 |
 
-```bash
-make leak-test LEAK_MINUTES=3
-```
+The same service without the leak is the more instructive case, because a short window lies:
 
-| Metric | Value |
-|---|---|
-| total growth | +2.5 MB (gate: > 15 MB) |
-| fitted growth rate | +59.5 MB/h — slightly over the rate gate, but extrapolated from noise |
-| verdict | ✅ **STABLE** — exit 0, because *both* conditions must hold |
+| Run | Total growth | Fitted rate | Verdict |
+|---|---|---|---|
+| `make leak-test LEAK_MINUTES=4` | +5.5 MB | **+159 MB/h** — three times the rate gate | ✅ STABLE |
+| `make leak-test` (10 min) | −0.8 MB | −1.1 MB/h | ✅ STABLE |
+
+Four minutes in, the interpreter is still warming up past the 20% warm-up cut, and a slope-only
+gate would have declared a leak. Ten minutes in, the line is flat. The absolute-growth condition is
+what keeps the short run honest — and it is why the 10-minute default exists. (This only became
+visible after moving ShopAPI from Python 3.12 to 3.15, whose warm-up runs longer; on 3.12 a
+3-minute run fitted +59 MB/h. A runtime upgrade changing a memory profile is exactly the kind of
+change this gate should be re-validated against.)
 
 Two complementary vantage points are used: the gate measures **black-box** memory via
 `docker stats` (no instrumentation needed — but note its "usage" figure includes the page cache,
@@ -397,6 +406,11 @@ worked around. The replacement also exposes the distinction Locust makes and mos
 Charting the cumulative value against a ramp produces a curve that flattens as the run goes on no
 matter what the system does. That graph looks calm and means nothing.
 
+Since the original failure was a JSON-shape mismatch, the exporter is pinned down by a contract
+test against a real `/stats/requests` response captured from a Locust 2.47 master
+([`tests/fixtures/`](tests/fixtures/)): every percentile it publishes must equal the value Locust
+sent, and a missing one must produce no sample rather than a fabricated `0`.
+
 ## 📐 Scalability
 
 Load generation scales horizontally without touching the test plan:
@@ -439,13 +453,19 @@ merge and carry a badge; a check that compares noisy samples cannot.**
 | Job | What it does |
 |---|---|
 | `lint` | `ruff check` over the whole repo |
-| `gate-tests` | `pytest` over [tests/](tests/) — the scripts that decide pass/fail deserve tests more than anything else in the repo |
+| `gate-tests` | `pytest` over [tests/](tests/) — the gate scripts and the exporter; the code that decides pass/fail deserves tests more than anything else in the repo |
 | `load-test` | build and health-check the target → run Locust headless → **SLA gate** |
 
 The SLA gate judges against the absolute budgets in `config/slas.yml`, not against another run, so
 its verdict does not depend on how busy the runner was. That is what makes it safe to block a
 merge on. Locust runs with `--exit-code-on-error 0` (the gate is the judge, not Locust's default
 any-failure exit), and the verdict table lands in the GitHub job summary.
+
+**CI runs Locust from the same pinned image as `make`, not from pip.** A `pip install locust`
+resolves its own transitive versions: on the same day, CI got geventhttpclient 2.6.2 on Python 3.12
+while the `locustio/locust` image shipped 2.6.1 on Python 3.14. That gap is small until it isn't —
+a drifting geventhttpclient is what once kept this pipeline red for 22 nights. Running the image
+means a number from CI and a number from a laptop come from the identical client.
 
 [`.github/workflows/nightly.yml`](.github/workflows/nightly.yml) — the checks that need history or
 time:
@@ -484,8 +504,9 @@ A few principles this repo's design encodes, which apply to any load test:
   averages. The SLA gate therefore budgets error rate separately.
 - **Trends beat snapshots.** A 300 ms p95 is neither good nor bad in isolation; +44% versus
   yesterday's baseline is actionable. Hence `compare_runs.py` and the nightly run.
-- **Memory verdicts need both slope and magnitude.** Short windows extrapolate noise (41 MB/h
-  from a 3-minute stable run); requiring absolute growth *and* rate keeps the leak gate honest.
+- **Memory verdicts need both slope and magnitude.** Short windows extrapolate warm-up (+159 MB/h
+  from a 4-minute run of a service that is flat at 10 minutes); requiring absolute growth *and*
+  rate keeps the leak gate honest.
 
 ## ⚖️ Methodology notes & honest limitations
 
@@ -529,6 +550,10 @@ tool's blind spots is part of the craft:
 | A 70-line exporter instead of a dependency | The off-the-shelf one reports `0` for every percentile; on a latency dashboard that is worse than no dashboard |
 | Wider tolerances in CI than locally | Shared runners are noisy hardware; a gate tuned tighter than the environment's own variance is just a flaky gate |
 | Dependabot on pips, images and actions | A load test running last year's client is testing last year's behaviour — and every bump gets load-tested before merge |
+| The system under test is pinned exactly | With `fastapi>=`, every nightly image build could silently pick up a new release; a regression should only ever arrive through a pull request that CI has load-tested |
+| Dependabot bumps pins, never floors | `PyYAML>=6.0` is a compatibility promise. Raising it to the latest release would quietly drop the Python 3.9 the gate scripts are documented to run on |
+| Prometheus held on its LTS line | One year of fixes instead of six weeks; Dependabot is told to ignore its minor bumps |
+| CI runs Locust from the image, not pip | Transitive deps resolve independently under pip; only the image guarantees CI and a laptop measure with the same client |
 
 ## 🔄 Coming from JMeter?
 
@@ -541,7 +566,7 @@ adds:
 | Complex user logic | Chained pre/post-processors | Ordinary code (`SequentialTaskSet`) |
 | Load profiles | Plugins (Ultimate Thread Group) | ~15 lines of `LoadTestShape` |
 | Scale-out | Manual master/slave RMI setup | `docker compose` worker replicas |
-| CI integration | Possible, heavyweight | Native: pip install + exit codes |
+| CI integration | Possible, heavyweight | Native: one container + exit codes |
 | Pass/fail criteria | Assertions + external tooling | SLA/regression/leak gates with exit codes |
 
 Both have their place — JMeter's protocol coverage and ecosystem are unmatched. The skill is
@@ -557,7 +582,8 @@ choosing the right tool and making either one a first-class citizen of the deliv
 ├── scripts/compare_runs.py      # regression detection over a median baseline
 ├── scripts/memory_monitor.py    # container memory sampler (docker stats -> CSV)
 ├── scripts/check_memory_leak.py # memory-leak gate (trend analysis on soak runs)
-├── tests/                       # unit tests for the gate scripts (pytest)
+├── tests/                       # unit tests for the gates and the exporter (pytest)
+├── tests/fixtures/              # a real /stats/requests payload from Locust 2.47
 ├── monitoring/locust_exporter.py# Locust -> Prometheus, percentiles included
 ├── monitoring/                  # Prometheus + Grafana provisioning (dashboard as code)
 ├── .github/workflows/ci.yml     # lint + gate tests + load test on every push/PR
@@ -580,6 +606,8 @@ choosing the right tool and making either one a first-class citizen of the deliv
 | Grafana panels empty | Start a test first; the exporter only has data while Locust is running |
 | `pip install -r requirements.txt` fails on Python 3.9/3.10 | Locust requires 3.11+. The gate scripts don't — they only need `pip install PyYAML` |
 | Nightly stopped running by itself | GitHub disables cron in public repos after 60 days of inactivity: `gh workflow enable nightly.yml` |
+| Grafana exits at startup: `default [rendering]renderer_token is not allowed` | Grafana 13 refuses to start with a renderer URL and the default token. Keep `GF_RENDERING_RENDERER_TOKEN` and the renderer's `AUTH_TOKEN` set to the same value (`RENDERER_TOKEN`) |
+| `make dashboard-png` image shows Grafana's sidebar | Use `?kiosk=1`; Grafana 13 ignores a bare `?kiosk` |
 
 ## 🗺 Roadmap
 
@@ -595,8 +623,8 @@ choosing the right tool and making either one a first-class citizen of the deliv
 
 ## 🧰 Tech stack
 
-Locust 2.46 · Python 3.12 · FastAPI · Docker Compose · Prometheus 3 · Grafana 12 · GitHub Actions ·
-pytest · ruff
+Locust 2.47 · Python 3.15 (system under test) · FastAPI · Docker Compose · Prometheus 3.13 LTS ·
+Grafana 13 · GitHub Actions · pytest · ruff
 
 ## 👤 Author
 
