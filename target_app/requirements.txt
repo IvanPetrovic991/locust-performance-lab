@@ -1,5 +1,5 @@
 # Pinned exactly: this is the system under test, and the nightly regression
 # gate should only ever see it change through a Dependabot pull request that CI
 # has load-tested — never because a new release appeared overnight.
-fastapi==0.165.0
-uvicorn[standard]==0.54.0
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
