@@ -3,5 +3,5 @@
 # keep this pin equal to the image tag in docker-compose.yml. Transitive deps
 # such as geventhttpclient resolve independently here, so a pip install is
 # close to the image but not identical — compare numbers from the image only.
-locust==2.47.0
+locust==2.48.0
 PyYAML>=6.0
